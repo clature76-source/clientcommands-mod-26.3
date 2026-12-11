@@ -1,97 +1,60 @@
-# Fabric add-on: charoite-aware enchantment prediction
+# Charoite enchantment prediction for Fabric 26.3
 
-An add-on for [ClientCommands](https://github.com/Earthcomputer/clientcommands) on **Fabric** and
-**Minecraft 26.3**, which teaches ClientCommands' enchantment prediction about the charoite fuel
-added by **Mielon's The Sift** (mod id `the_sift`, version 1.1.2 for MC 26.3).
+This patch adds support for the charoite fuel in Mielon's The Sift 1.1.2 to
+[ClientCommands](https://github.com/Earthcomputer/clientcommands) 2.16.2.
 
-This is a patch on top of upstream's `fabric` branch, **not a port** — the loader is unchanged and
-upstream's code is barely touched.
+## Installation
 
-## The problem
+Install Fabric Loader 0.19.5 or newer, Fabric API for Minecraft 26.3, and Mielon's The Sift 1.1.2.
+Replace the old ClientCommands jar in your mods folder with
+`clientcommands-2.16.2-fabric-charoite-fix.jar` from the
+[Fabric charoite fix release](https://github.com/clature76-source/clientcommands-mod-26.3/releases/tag/v2.16.2-fabric-charoite-fix).
+The release bundles `betterconfig`, `clientarguments`, and `simplewaypoints`.
 
-ClientCommands can crack the enchanting table's XP seed and predict, for each of the three slots,
-exactly which enchantments the table will produce: this is what `/cenchant` uses, and what the
-overlay drawn on the enchanting screen shows.
+## Prediction
 
-The Sift adds **charoite** as an alternative to lapis in the fuel slot. While charoite is in that
-slot, the mod does two things on the server:
+The Sift adds 20 to the displayed level requirement for each active offer and raises the result's
+level by one for enchantments with more than one level. The table still rolls each enchantment from
+the original cost. The server may send the original costs before the adjusted costs. Once the seed
+is cracked and the table position is known, the overlay calculates the original cost from the seed
+and bookshelf count so this intermediate update cannot reduce the predicted level.
 
-1. it raises every non-zero cost it reports by **20**, so the GUI shows a higher level requirement;
-2. it raises the level of every enchantment it generates whose maximum level is above 1 by **1**.
+Select charoite explicitly when searching from chat. For example, to simulate a gold sword with
+Sharpness VI, run:
 
-The enchantments themselves are still rolled from the original cost — the +20 is display-only — but
-both changes are invisible to upstream ClientCommands. With charoite in the fuel slot:
+```text
+/cenchant --simulate --charoite golden_sword with sharpness 6
+```
 
-- the seed crack never matches anything, because it compares its own simulated costs against the
-  inflated costs and its simulated clue levels against the boosted clues. Prediction silently stops
-  working and the cracker resets itself;
-- `/cenchant`, if it finds anything at all, reports enchantments one level *below* what the player
-  actually receives.
-
-## What this add-on does
-
-It mirrors those two effects inside ClientCommands' own simulation, and changes nothing else.
-
-- **Detection is soft.** The mod is never a hard dependency. Charoite is looked up by item id
-  (`the_sift:charoite`) in `BuiltInRegistries.ITEM`, lazily and once. If The Sift is not installed
-  the lookup yields nothing, every conversion becomes the identity, and behaviour is exactly
-  upstream's. There is no class or entry point referenced from the other mod.
-- **Costs.** Displayed cost = generation cost + 20; generation cost = `max(1, displayed − 20)`; a
-  zero cost stays zero. This matches the mod's own conversion, including its clamp to 1.
-- **Levels.** Every enchantment whose maximum level is above 1 is raised by 1; single-level
-  enchantments (Silk Touch, Infinity, …) are left alone. This matches the mod's own condition.
-- **All three prediction paths** are updated: the seed brute force, the enchanting-screen overlay,
-  and the `/cenchant` search. `/cenchant` additionally accepts one level above the vanilla maximum
-  while the mod is present, so a boosted level (Sharpness VI, for example) can be typed at all —
-  otherwise the command's own argument parser rejects it.
-- A line is added to the overlay while charoite is in the fuel slot, so the state is visible rather
-  than implicit.
-
-## Files
-
-| File | Change |
-|---|---|
-| `src/main/java/net/earthcomputer/clientcommands/features/CharoiteCompat.java` | **new** — detection, the two cost conversions, the level boost |
-| `src/main/java/net/earthcomputer/clientcommands/features/EnchantmentCracker.java` | the three prediction paths, plus the overlay line |
-| `src/main/java/net/earthcomputer/clientcommands/command/arguments/ItemAndEnchantmentsPredicateArgument.java` | allow one level above the vanilla maximum when the mod is present |
-| `src/main/resources/assets/clientcommands/lang/en_us.json`, `zh_cn.json` | the overlay string |
-
-`fabric-charoite.patch` is the complete diff against upstream `fabric` at commit `5eb08cc`.
+The search filters on the original level requirement, so a roll at 30 can match the offer shown at
+50. The result tells you to put charoite in the fuel slot for the target item. Enchantments such as
+Silk Touch stay at level I. The regular overlay and lapis search also work without The Sift.
 
 ## Building
 
-Apply the patch to upstream's `fabric` branch and build normally:
+Apply `fabric-charoite.patch` to upstream ClientCommands at commit `5eb08cc` and build with Java 25.
 
-```
+```sh
 git clone https://github.com/Earthcomputer/clientcommands
 cd clientcommands
-git checkout fabric
+git checkout 5eb08cc814cd28c266f115e90664dc48886e859f
 git apply /path/to/fabric-charoite.patch
 ./gradlew build
 ```
 
-The jar is written to `build/libs/clientcommands-<version>.jar`. A prebuilt jar is attached to the
-[v2.16.2-fabric-charoite release](https://github.com/clature76-source/clientcommands-mod-26.3/releases/tag/v2.16.2-fabric-charoite)
-rather than committed to the repository.
+The patch applies cleanly to that commit and reproduces the tested source tree. The release JAR was
+packaged by recompiling the changed classes with Java 25 because the offline Gradle cache lacked a
+build dependency.
 
-## Installing
+## Verification
 
-Needs Fabric Loader 0.18.4 or newer, Fabric API, and Minecraft 26.3. `betterconfig`,
-`clientarguments` and `simplewaypoints` are jar-in-jar bundled and do not need to be installed
-separately. The Sift itself is a separate mod and is not included.
-
-## Verification status
-
-| Claim | Status |
-|---|---|
-| Builds, and the jar contains the add-on | **Verified** — `gradlew build` succeeds and the classes/resources are present in the jar |
-| Without The Sift, every conversion is the identity and detection is off | **Verified** — exercised over costs −5..60, with Minecraft's registries bootstrapped |
-| With The Sift, the +20/−20 mapping and the level boost | **Verified** — checked against the mod's own decompiled mixin |
-| In-game prediction while actually enchanting with charoite | **Not verified** — not exercised in a live game |
+Six game cases compared the ClientCommands prediction with the enchantments applied by Minecraft
+26.3 Fabric's integrated server. They covered Sharpness V and VI with charoite, lapis, Silk Touch I,
+and running without The Sift. The Sharpness V case also replayed the intermediate unboosted cost.
+The `/cenchant --simulate --charoite` example returned Sharpness VI on the third offer with 15
+bookshelves.
 
 ## Licence
 
-Same as the rest of this repository: **LGPL-3.0-or-later**. All commands and features remain the work
-of the original ClientCommands project; this add-on only extends the prediction to account for
-another mod's fuel. The Sift is a separate mod by its own author and no part of it is redistributed
-here.
+LGPL-3.0-or-later, as in the original ClientCommands project. Mielon's The Sift is distributed
+separately by its author.

@@ -6,7 +6,7 @@ Earthcomputer, both for **Minecraft 26.3**.
 | Work | Loader | Source | Ready-to-use jar |
 |---|---|---|---|
 | **NeoForge port** — the whole mod, moved to the NeoForge loader | NeoForge 26.3 | repository root | [v2.16.2-neoforge](https://github.com/clature76-source/clientcommands-mod-26.3/releases/tag/v2.16.2-neoforge) |
-| **Fabric add-on** — charoite-aware enchantment prediction for Mielon's The Sift | Fabric | [`fabric-charoite/`](fabric-charoite/) | [v2.16.2-fabric-charoite](https://github.com/clature76-source/clientcommands-mod-26.3/releases/tag/v2.16.2-fabric-charoite) |
+| **Fabric add-on** — charoite-aware enchantment prediction for Mielon's The Sift | Fabric | [`fabric-charoite/`](fabric-charoite/) | [Fabric charoite fix](https://github.com/clature76-source/clientcommands-mod-26.3/releases/tag/v2.16.2-fabric-charoite-fix) |
 
 Both jars are attached to [releases](https://github.com/clature76-source/clientcommands-mod-26.3/releases),
 not committed to the repository.
@@ -39,12 +39,12 @@ modules and the Fabric-only libraries this mod uses are jar-in-jar bundled insid
 
 ### Fabric add-on
 
-1. Install Fabric Loader 0.18.4 or newer, and
+1. Install Fabric Loader 0.19.5 or newer, and
    [Fabric API](https://modrinth.com/mod/fabric-api) for Minecraft 26.3.
 2. Install **Mielon's The Sift** (mod id `the_sift`), version 1.1.2 for MC 26.3. The add-on does
    nothing without it, but is harmless to leave installed.
-3. Download `clientcommands-2.16.2-fabric-charoite.jar` from the
-   [v2.16.2-fabric-charoite release](https://github.com/clature76-source/clientcommands-mod-26.3/releases/tag/v2.16.2-fabric-charoite),
+3. Download `clientcommands-2.16.2-fabric-charoite-fix.jar` from the
+   [Fabric charoite fix release](https://github.com/clature76-source/clientcommands-mod-26.3/releases/tag/v2.16.2-fabric-charoite-fix),
    or build it yourself from [`fabric-charoite/fabric-charoite.patch`](fabric-charoite/fabric-charoite.patch),
    and move it to the mods folder.
 
@@ -55,7 +55,7 @@ modules and the Fabric-only libraries this mod uses are jar-in-jar bundled insid
 | Work | Java | Game | Loader |
 |---|---|---|---|
 | NeoForge port | 25 | Minecraft 26.3 | NeoForge 26.3 |
-| Fabric add-on | 25 | Minecraft 26.3 | Fabric Loader 0.18.4+ and Fabric API |
+| Fabric add-on with The Sift | 25 | Minecraft 26.3 | Fabric Loader 0.19.5+ and Fabric API |
 
 ## Building
 
@@ -76,7 +76,7 @@ The mod jar is written to `build/libs/clientcommands-<version>.jar`.
 ```
 git clone https://github.com/Earthcomputer/clientcommands
 cd clientcommands
-git checkout fabric
+git checkout 5eb08cc814cd28c266f115e90664dc48886e859f
 git apply /path/to/fabric-charoite.patch
 ./gradlew build
 ```
@@ -144,39 +144,20 @@ that unpacking is removed. Always run `clean` after changing which libraries are
 
 ## How the Fabric add-on works
 
-This is a patch, not a port: the loader is unchanged and upstream's code is barely touched.
+The Sift adds **charoite** as an alternative to lapis. It adds 20 to the level requirement and
+raises multi-level enchantments by one. The overlay uses the cracked seed and bookshelf count to
+reconstruct the original cost when the enchanting table position is known. This keeps the prediction
+consistent while the server sends the original and adjusted costs.
 
-The Sift adds **charoite** as an alternative to lapis in the enchanting table's fuel slot. While
-charoite is there, the mod raises every non-zero cost it reports by **20**, and raises the level of
-every enchantment it generates whose maximum level is above 1 by **1**. The enchantments are still
-rolled from the original cost — the +20 is display-only — but upstream ClientCommands knows nothing
-about either effect, so with charoite in the slot the seed crack stops matching and `/cenchant`
-reports enchantments one level below what the player receives.
-
-The add-on mirrors both effects inside ClientCommands' own simulation:
-
-- Charoite is looked up by item id (`the_sift:charoite`) in `BuiltInRegistries.ITEM`, lazily. **The
-  mod is never a hard dependency** — with The Sift absent the lookup yields nothing, every
-  conversion is the identity, and behaviour is exactly upstream's.
-- Costs convert as displayed = generated + 20 and generated = `max(1, displayed − 20)`, matching the
-  mod's own conversion including its clamp; a zero cost stays zero.
-- Levels are raised by 1 only where the enchantment's maximum level is above 1, matching the mod's
-  own condition.
-- All three prediction paths are updated — the seed brute force, the enchanting-screen overlay, and
-  the `/cenchant` search — and `/cenchant` accepts one level above the vanilla maximum so a boosted
-  level can be typed at all.
-
-See [`fabric-charoite/README.md`](fabric-charoite/README.md) for the file list and the verification
-status.
+Use `/cenchant --charoite` to search for a charoite result from chat. The search applies the
+configured level range to the original cost, so a 30-level roll can match an offer that requires
+50 levels on screen. See the [Fabric add-on documentation](fabric-charoite/README.md).
 
 ## Known limitations
 
 - **NeoForge runtime verification is incomplete.** The build succeeds, the jar structure is correct,
   and the failures recorded in the commit history have been fixed, but not every command has been
   exercised in a live game. Please report problems together with a log.
-- **Fabric add-on runtime verification is incomplete.** The build, the jar contents, the
-  no-mod-is-installed behaviour and the cost/level conversions are all verified, but enchanting with
-  charoite has not been exercised in a live game.
 - **`src/test` is not part of the build.** The test sources need test-only dependencies (ASM, Guava,
   jspecify) that the NeoForge build does not declare yet. `src/main` compiles cleanly.
 - **`fabric-rendering-v1` is not bundled.** A few Fabric API types from that module are provided by
